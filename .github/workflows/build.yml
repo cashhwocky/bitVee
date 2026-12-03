@@ -1,0 +1,84 @@
+name: Build Vee
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SHERPA_AAR_VERSION: "1.12.14"
+  # the cute neural voice (Piper hfc_female, packaged by sherpa-onnx)
+  VOICE_URL: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-hfc_female-medium.tar.bz2"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download sherpa-onnx AAR
+        run: |
+          set -e
+          mkdir -p app/libs
+          curl -L -o app/libs/sherpa-onnx.aar \
+            "https://huggingface.co/csukuangfj/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-${SHERPA_AAR_VERSION}.aar"
+          # sanity: an AAR is a zip; bail loudly if we got an HTML/LFS pointer instead
+          unzip -l app/libs/sherpa-onnx.aar >/dev/null
+          ls -lh app/libs/sherpa-onnx.aar
+
+      - name: Download Vee's voice model
+        run: |
+          set -e
+          mkdir -p voice_tmp app/src/main/assets/vee-voice
+          curl -L -o voice_tmp/voice.tar.bz2 "$VOICE_URL"
+          tar xjf voice_tmp/voice.tar.bz2 -C voice_tmp
+          onnx=$(find voice_tmp -name '*.onnx' | head -1)
+          tok=$(find voice_tmp -name 'tokens.txt' | head -1)
+          esp=$(find voice_tmp -type d -name 'espeak-ng-data' | head -1)
+          echo "model=$onnx  tokens=$tok  espeak=$esp"
+          test -n "$onnx" && test -n "$tok" && test -n "$esp"
+          cp "$onnx" app/src/main/assets/vee-voice/model.onnx
+          cp "$tok"  app/src/main/assets/vee-voice/tokens.txt
+          cp -r "$esp" app/src/main/assets/vee-voice/espeak-ng-data
+          du -sh app/src/main/assets/vee-voice
+
+      - name: Set up signing (optional)
+        id: sign
+        run: |
+          if [ -n "${{ secrets.BITVEE_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.BITVEE_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/vee.jks"
+            echo "BITVEE_KEYSTORE_PATH=$RUNNER_TEMP/vee.jks" >> "$GITHUB_ENV"
+            echo "signed=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=no" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build release APK
+        env:
+          BITVEE_KEYSTORE_PASSWORD: ${{ secrets.BITVEE_KEYSTORE_PASSWORD }}
+          BITVEE_KEY_ALIAS: ${{ secrets.BITVEE_KEY_ALIAS }}
+          BITVEE_KEY_PASSWORD: ${{ secrets.BITVEE_KEY_PASSWORD }}
+        run: |
+          set -e
+          gradle wrapper --gradle-version 8.11.1
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          mv app/build/outputs/apk/release/app-release*.apk Vee.apk
+          ls -lh Vee.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Vee v1.0.${{ github.run_number }}
+          files: Vee.apk
+          body: |
+            Vee — bitDroid's on-device assistant. Hold power → cute neural voice (offline, free).
+            Signed: ${{ steps.sign.outputs.signed }}
