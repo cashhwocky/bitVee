@@ -16,7 +16,7 @@ android {
         minSdk = 30
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "1.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        versionName = "1.2." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         // Pixel 10 is arm64 only; skipping the other ABIs keeps the APK much smaller
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -60,8 +60,6 @@ dependencies {
     // (classes com.k2fsa.sherpa.onnx.* + native .so for all ABIs) before the build.
     implementation(files("libs/sherpa-onnx.aar"))
 
-    // Vee's brain: MediaPipe LLM Inference (runs a downloaded .task model fully on-device)
-    implementation("com.google.mediapipe:tasks-genai:0.10.27")
 
     implementation("androidx.core:core-ktx:1.13.1")
     val bom = platform("androidx.compose:compose-bom:2024.12.01")

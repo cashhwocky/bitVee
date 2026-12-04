@@ -76,9 +76,9 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.${{ github.run_number }}
-          name: Vee v1.1.${{ github.run_number }}
+          tag_name: v1.2.${{ github.run_number }}
+          name: Vee v1.2.${{ github.run_number }}
           files: Vee.apk
           body: |
-            Vee — bitDroid's on-device assistant. Hold power to talk, or chat by typing. Offline neural voice + optional on-device LLM brain (downloaded in the app).
+            Vee — bitDroid's assistant. Hold power, say a command (timer, alarm, flashlight, open an app, call, settings), and she does it, with her own offline voice.
             Signed: ${{ steps.sign.outputs.signed }}

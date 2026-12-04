@@ -13,21 +13,8 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="Vee"
-        android:largeHeap="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.Vee">
-
-        <!-- lets the on-device LLM use the GPU where the phone has it (optional) -->
-        <uses-native-library android:name="libOpenCL.so" android:required="false" />
-        <uses-native-library android:name="libOpenCL-car.so" android:required="false" />
-        <uses-native-library android:name="libOpenCL-pixel.so" android:required="false" />
-
-        <!-- Type to Vee (and where her brain gets downloaded) -->
-        <activity
-            android:name=".ChatActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Vee" />
 
         <!-- Launcher entry: explains Vee and lets you set her as the assistant -->
         <activity
@@ -45,6 +32,7 @@
             android:name=".AssistantActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:taskAffinity="com.bitdroid.vee.assist"
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
