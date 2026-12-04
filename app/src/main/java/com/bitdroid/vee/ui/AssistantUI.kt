@@ -3,12 +3,19 @@ package com.bitdroid.vee.ui
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -27,31 +34,55 @@ private val Pink = Color(0xFFFF6FAE)
 private val Teal = Color(0xFF3AD1C0)
 
 @Composable
-fun AssistantUI(state: VeeState, heard: String, reply: String, amplitude: Float) {
+fun AssistantUI(
+    state: VeeState,
+    heard: String,
+    reply: String,
+    amplitude: Float,
+    hasBrain: Boolean = false,
+    onTap: () -> Unit = {},
+    onType: () -> Unit = {},
+) {
     Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(listOf(Color(0xF2140F22), Color(0xF60A0810)))
         ),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(28.dp)) {
-            VeeOrb(state, amplitude)
-            Spacer(Modifier.height(36.dp))
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth().padding(28.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Box(Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTap() }) {
+                VeeOrb(state, amplitude)
+            }
+            Spacer(Modifier.height(30.dp))
             val label = when (state) {
                 VeeState.LISTENING -> "Listening…"
-                VeeState.THINKING -> "Thinking…"
+                VeeState.THINKING -> if (reply.isBlank()) "Thinking…" else "Vee"
                 VeeState.SPEAKING -> "Vee"
                 VeeState.IDLE -> "Tap to talk"
             }
             Text(label, color = Color(0xCCFFFFFF), fontSize = 14.sp, fontWeight = FontWeight.W600)
             Spacer(Modifier.height(10.dp))
-            val main = when {
-                reply.isNotBlank() && (state == VeeState.SPEAKING) -> reply
-                heard.isNotBlank() -> "“$heard”"
-                else -> "Hold the power button anytime to summon me."
+            if (heard.isNotBlank() && reply.isNotBlank()) {
+                Text("“$heard”", color = Color(0x99FFFFFF), fontSize = 15.sp,
+                    textAlign = TextAlign.Center, lineHeight = 20.sp)
+                Spacer(Modifier.height(10.dp))
             }
-            Text(main, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.W700,
-                textAlign = TextAlign.Center, lineHeight = 28.sp)
+            val main = when {
+                reply.isNotBlank() -> reply
+                heard.isNotBlank() -> "“$heard”"
+                else -> if (hasBrain) "Ask me anything, or tell me what to do." else "Hold the power button anytime to summon me."
+            }
+            Text(main, color = Color.White, fontSize = if (main.length > 140) 18.sp else 22.sp,
+                fontWeight = FontWeight.W700, textAlign = TextAlign.Center, lineHeight = 27.sp)
+            Spacer(Modifier.height(28.dp))
+            Box(
+                Modifier.clip(RoundedCornerShape(50)).background(Color(0x22FFFFFF))
+                    .clickable { onType() }.padding(horizontal = 18.dp, vertical = 10.dp),
+            ) { Text("⌨  Type instead", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.W600) }
         }
     }
 }

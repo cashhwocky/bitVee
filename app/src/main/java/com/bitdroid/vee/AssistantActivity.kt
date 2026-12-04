@@ -1,6 +1,7 @@
 package com.bitdroid.vee
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.SpeechRecognizer
@@ -13,10 +14,12 @@ import androidx.lifecycle.lifecycleScope
 import com.bitdroid.vee.ui.AssistantUI
 import com.bitdroid.vee.ui.VeeState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /*
  * The face of Vee. Launches on power-hold (assist) or from the icon. Flow:
- *   warm up voice -> listen -> show what you said -> run the command -> speak the reply -> close.
+ *   listen -> quick command? do it : ask the on-device LLM -> speak the answer -> listen for a
+ *   follow-up (quietly closes if you don't say anything).
  */
 class AssistantActivity : ComponentActivity() {
 
@@ -28,12 +31,12 @@ class AssistantActivity : ComponentActivity() {
     private var reply by mutableStateOf("")
     private var amplitude by mutableStateOf(0f)
     private var retried = false
+    private var followUp = false
+    private var leaving = false
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) begin() else {
-            reply = "I need the microphone to listen. Enable it in settings."
-            state = VeeState.SPEAKING
-            voice.speak(lifecycleScope, reply) { finishSoon() }
+            say("I need the microphone to listen. Turn it on in Settings.") { finishSoon() }
         }
     }
 
@@ -42,47 +45,90 @@ class AssistantActivity : ComponentActivity() {
         setShowWhenLocked(true); setTurnScreenOn(true)
         voice = VoiceEngine(this)
         brain = CommandHandler(this)
-        setContent { AssistantUI(state, heard, reply, amplitude) }
+        setContent {
+            AssistantUI(
+                state = state, heard = heard, reply = reply, amplitude = amplitude,
+                hasBrain = LlmBrain.available(this),
+                onTap = { if (state == VeeState.IDLE || state == VeeState.SPEAKING) { voice.stopListening(); begin() } },
+                onType = { openChat() },
+            )
+        }
         voice.initTts(lifecycleScope)
+        if (LlmBrain.available(this)) LlmBrain.preload(this)
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
             begin() else askMic.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     private fun begin() {
+        if (leaving) return
         state = VeeState.LISTENING
         voice.listen(
             onPartial = { heard = it },
-            onFinal = { text ->
-                retried = false
-                heard = text
-                state = VeeState.THINKING
-                lifecycleScope.launchWhenResumed {
-                    delay(250)
-                    val res = brain.handle(text)
-                    reply = res.reply
-                    state = VeeState.SPEAKING
-                    voice.speak(lifecycleScope, res.reply) { if (res.closeAfter) finishSoon() else relisten() }
-                }
-            },
-            onError = { code ->
-                val softMiss = code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                if (softMiss && !retried) {
-                    // first miss: nudge once and listen again instead of quitting
-                    retried = true
-                    reply = "I'm listening…"
-                    state = VeeState.SPEAKING
-                    voice.speak(lifecycleScope, "I'm listening") { relisten() }
-                } else {
-                    reply = if (softMiss) "Didn't catch that — hold power to try again." else "Something went wrong hearing you."
-                    state = VeeState.SPEAKING
-                    voice.speak(lifecycleScope, reply) { finishSoon() }
-                }
-            },
+            onFinal = { text -> handle(text) },
+            onError = { code -> onHearError(code) },
         )
     }
 
-    private fun relisten() { lifecycleScope.launchWhenResumed { delay(300); begin() } }
-    private fun finishSoon() { lifecycleScope.launchWhenResumed { delay(1200); finish() } }
+    private fun handle(text: String) {
+        retried = false
+        followUp = false
+        heard = text
+        reply = ""
+        state = VeeState.THINKING
+        val cmd = brain.command(text)
+        if (cmd != null) {
+            say(cmd.reply) { if (cmd.closeAfter) finishSoon() else relisten(false) }
+            return
+        }
+        if (!LlmBrain.available(this)) {
+            // no brain yet: search the web for it like before
+            val r = brain.search(brain.clean(text))
+            say(r.reply) { finishSoon() }
+            return
+        }
+        LlmBrain.ask(
+            this, text, spoken = true,
+            onPartial = { reply = it },
+            onDone = { answer ->
+                reply = answer
+                say(LlmBrain.forSpeech(answer), show = false) { relisten(true) }
+            },
+            onError = { msg -> say(msg) { finishSoon() } },
+        )
+    }
+
+    private fun onHearError(code: Int) {
+        val softMiss = code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+        when {
+            // after an answer, silence just means "I'm done" -> close quietly
+            softMiss && followUp -> finishSoon(400)
+            softMiss && !retried -> { retried = true; say("I'm listening") { relisten(false) } }
+            softMiss -> say("Didn't catch that. Hold power to try again.") { finishSoon() }
+            else -> say("Something went wrong hearing you.") { finishSoon() }
+        }
+    }
+
+    private fun say(text: String, show: Boolean = true, then: () -> Unit) {
+        if (show) reply = text
+        state = VeeState.SPEAKING
+        voice.speak(lifecycleScope, text) { then() }
+    }
+
+    private fun relisten(asFollowUp: Boolean) {
+        lifecycleScope.launch { delay(300); followUp = asFollowUp; begin() }
+    }
+
+    private fun openChat() {
+        leaving = true
+        voice.stopListening()
+        startActivity(Intent(this, ChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
+    }
+
+    private fun finishSoon(ms: Long = 1200) {
+        leaving = true
+        lifecycleScope.launch { delay(ms); finish() }
+    }
 
     override fun onDestroy() { super.onDestroy(); voice.release() }
 }
