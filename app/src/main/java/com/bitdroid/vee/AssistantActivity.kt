@@ -27,6 +27,7 @@ class AssistantActivity : ComponentActivity() {
     private var heard by mutableStateOf("")
     private var reply by mutableStateOf("")
     private var amplitude by mutableStateOf(0f)
+    private var retried = false
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) begin() else {
@@ -52,6 +53,7 @@ class AssistantActivity : ComponentActivity() {
         voice.listen(
             onPartial = { heard = it },
             onFinal = { text ->
+                retried = false
                 heard = text
                 state = VeeState.THINKING
                 lifecycleScope.launchWhenResumed {
@@ -63,12 +65,18 @@ class AssistantActivity : ComponentActivity() {
                 }
             },
             onError = { code ->
-                reply = when (code) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I didn't hear anything."
-                    else -> "Something went wrong hearing you."
+                val softMiss = code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                if (softMiss && !retried) {
+                    // first miss: nudge once and listen again instead of quitting
+                    retried = true
+                    reply = "I'm listening…"
+                    state = VeeState.SPEAKING
+                    voice.speak(lifecycleScope, "I'm listening") { relisten() }
+                } else {
+                    reply = if (softMiss) "Didn't catch that — hold power to try again." else "Something went wrong hearing you."
+                    state = VeeState.SPEAKING
+                    voice.speak(lifecycleScope, reply) { finishSoon() }
                 }
-                state = VeeState.SPEAKING
-                voice.speak(lifecycleScope, reply) { finishSoon() }
             },
         )
     }

@@ -16,6 +16,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -54,32 +55,52 @@ class VoiceEngine(private val ctx: Context) {
     }
 
     fun speak(scope: CoroutineScope, text: String, onDone: () -> Unit = {}) {
-        val engine = tts
-        if (engine == null || text.isBlank()) { onDone(); return }
+        if (text.isBlank()) { onDone(); return }
         scope.launch(Dispatchers.IO) {
+            // the model can still be loading on the first summon — wait for it so she's audible
+            var waited = 0
+            while (tts == null && waited < 8000) { delay(100); waited += 100 }
+            val engine = tts
+            if (engine == null) { withContext(Dispatchers.Main) { onDone() }; return@launch }
             runCatching {
                 val audio = engine.generate(text = text, sid = 0, speed = speed)
                 playPcm(audio.samples, audio.sampleRate)
-            }
+            }.onFailure { it.printStackTrace() }
             withContext(Dispatchers.Main) { onDone() }
         }
     }
 
     private fun playPcm(samples: FloatArray, sampleRate: Int) {
-        val buf = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
-            .coerceAtLeast(samples.size * 4)
+        // float [-1,1] -> 16-bit PCM. Float output is silent on most phones; PCM16 plays everywhere.
+        val pcm = ShortArray(samples.size)
+        for (i in samples.indices) {
+            val v = samples[i] * 32767f
+            pcm[i] = when {
+                v > 32767f -> 32767
+                v < -32768f -> -32768
+                else -> v.toInt().toShort()
+            }
+        }
+        val min = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val buf = maxOf(min, pcm.size * 2)
         val t = AudioTrack(
-            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
             AudioFormat.Builder().setSampleRate(sampleRate)
-                .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
             buf, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE,
         )
         track?.release(); track = t
+        runCatching { t.setVolume(AudioTrack.getMaxVolume()) }
         t.play()
-        t.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
-        t.stop(); t.release()
+        var off = 0
+        while (off < pcm.size) {
+            val n = t.write(pcm, off, pcm.size - off)
+            if (n <= 0) break
+            off += n
+        }
+        runCatching { t.stop() }; t.release()
         if (track === t) track = null
     }
 
@@ -124,6 +145,10 @@ class VoiceEngine(private val ctx: Context) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+            // give the user a beat to start and to finish talking before it gives up
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
         }
         r.startListening(intent)
     }
