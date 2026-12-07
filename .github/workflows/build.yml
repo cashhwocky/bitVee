@@ -89,6 +89,10 @@ jobs:
           tag_name: v1.2.${{ github.run_number }}
           name: Vee v1.2.${{ github.run_number }}
           files: Vee.apk
+          make_latest: true
+          draft: false
+          prerelease: false
           body: |
-            Vee — bitDroid's assistant. Hold power, say a command (timer, alarm, flashlight, open an app, call, settings), and she does it, with her own offline voice.
+            Vee Intelligence: local Gemma AI, streaming chat, compact orb assistant overlay, faster speech detection, and speech acknowledgements before app launches.
+            Existing installed model is retained on compatible in-place updates. New installs require the one-time model download.
             Signed: ${{ steps.sign.outputs.signed }}
