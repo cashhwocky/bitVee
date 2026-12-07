@@ -15,6 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,10 +38,10 @@ import kotlin.math.sin
 import kotlin.math.cos
 
 enum class VeeState { IDLE, LISTENING, THINKING, SPEAKING }
-val Ink = Color(0xFF101217)
-val Panel = Color(0xFF1C2028)
-val Accent = Color(0xFFB8E6D8)
-val Muted = Color(0xFF9BA3B0)
+val Ink = Color(0xFF181818)
+val Panel = Color(0xFF292929)
+val Accent = Color(0xFFF2F2F2)
+val Muted = Color(0xFFAAAAAA)
 
 @Composable
 fun VeeOrb(state: VeeState, level: Float, modifier: Modifier = Modifier.size(172.dp)) {
@@ -84,76 +87,112 @@ fun AssistantUI(
     pendingAction: String? = null, onConfirm: () -> Unit = {}, onReject: () -> Unit = {},
     fullScreen: Boolean = false, transcript: List<Pair<String,String>> = emptyList(),
     onSetup: () -> Unit = {}, modelReady: Boolean = true,
+    onNewChat: () -> Unit = {}, onSettings: () -> Unit = {},
 ) {
     var draft by remember { mutableStateOf("") }
     val scroll = rememberScrollState()
     LaunchedEffect(heard, reply, transcript.size) { scroll.scrollTo(scroll.maxValue) }
     val status = when(state) {
-        VeeState.IDLE -> "Ready when you are"
+        VeeState.IDLE -> "Ready"
         VeeState.LISTENING -> "Listening"
         VeeState.THINKING -> "Thinking"
         VeeState.SPEAKING -> "Speaking"
     }
-    Box(Modifier.fillMaxSize().background(if(fullScreen) Ink else Color.Black.copy(alpha=.34f))) {
-        if (!fullScreen) Box(Modifier.fillMaxSize().clickable { onDismiss() })
-        Column(
-            Modifier.align(Alignment.BottomCenter)
-                .then(if(fullScreen) Modifier.fillMaxSize().statusBarsPadding() else Modifier.fillMaxWidth().padding(10.dp))
-                .imePadding().navigationBarsPadding()
-                .clip(RoundedCornerShape(if(fullScreen) 0.dp else 30.dp))
-                .background(Ink)
-                .padding(horizontal=20.dp, vertical=16.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("vee.", color=Color.White, fontWeight=FontWeight.Bold, fontSize=25.sp)
-                    Text(if(modelReady) "ON-DEVICE  /  PRIVATE" else "AI SETUP REQUIRED", color=Muted, fontSize=10.sp, letterSpacing=1.4.sp)
+    Box(Modifier.fillMaxSize().background(if(fullScreen) Ink else Color.Black.copy(alpha=.18f))) {
+        if (!fullScreen) {
+            Box(Modifier.fillMaxSize().clickable { onDismiss() })
+            Column(Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
+                .padding(horizontal=20.dp,vertical=12.dp).widthIn(max=420.dp),
+                horizontalAlignment=Alignment.CenterHorizontally) {
+                VeeOrb(state,level,Modifier.size(120.dp).clickable { onTapDots() })
+                val caption = when {
+                    reply.isNotBlank() -> reply
+                    heard.isNotBlank() -> heard
+                    state == VeeState.THINKING -> "Thinking…"
+                    else -> ""
                 }
-                IconButton(onClick=onDismiss) { Icon(Icons.Rounded.Close, "Close", tint=Muted) }
-            }
-            Column(Modifier.fillMaxWidth(), horizontalAlignment=Alignment.CenterHorizontally) {
-                VeeOrb(state, level, Modifier.size(if(fullScreen) 182.dp else 128.dp).clickable { onTapDots() })
-                Text(status, color=Accent, fontSize=13.sp, fontWeight=FontWeight.Medium)
-            }
-            Spacer(Modifier.height(14.dp))
-            Column(Modifier.fillMaxWidth().then(if(fullScreen) Modifier.weight(1f) else Modifier.heightIn(max=200.dp)).verticalScroll(scroll)) {
-                transcript.forEach { (q,a) ->
-                    Box(Modifier.fillMaxWidth(), contentAlignment=Alignment.CenterEnd) {
-                        Text(q, Modifier.padding(vertical=4.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(12.dp),
-                            color=Color.White, fontSize=15.sp, lineHeight=21.sp)
+                if(caption.isNotBlank()) Text(caption,modifier=Modifier.clip(RoundedCornerShape(18.dp))
+                    .background(Ink.copy(alpha=.94f)).padding(horizontal=14.dp,vertical=9.dp),
+                    color=Color.White,fontSize=14.sp,maxLines=4,overflow=TextOverflow.Ellipsis)
+                if(!modelReady) TextButton(onClick=onSetup) { Text("Set up AI",color=Color.White) }
+                if(pendingAction != null) {
+                    Row(Modifier.clip(RoundedCornerShape(24.dp)).background(Ink).padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text(pendingAction,color=Color.White,modifier=Modifier.weight(1f),fontSize=13.sp)
+                        TextButton(onClick=onReject) { Text("Cancel") }
+                        Button(onClick=onConfirm) { Text("Confirm") }
                     }
-                    if(a.isNotBlank()) Text(a, Modifier.padding(vertical=9.dp), color=Color(0xFFF1F3F6), fontSize=16.sp, lineHeight=23.sp)
-                }
-                if (heard.isNotBlank()) Text(heard, color=Muted, fontSize=14.sp, modifier=Modifier.padding(top=6.dp))
-                if (reply.isNotBlank()) Text(reply, color=Color.White, fontSize=17.sp, lineHeight=24.sp, modifier=Modifier.padding(top=6.dp))
-                if (heard.isBlank() && reply.isBlank() && transcript.isEmpty()) {
-                    Text("What's on your mind?", color=Color.White, fontSize=25.sp, fontWeight=FontWeight.Medium)
-                    Text("Ask a question, explore an idea, or control your phone.", color=Muted, fontSize=14.sp, lineHeight=20.sp)
+                } else {
+                    Composer(draft,{draft=it},onTapDots,{
+                        val text=draft.trim(); draft=""; if(text.isNotEmpty()) onSuggestion(text)
+                    },compact=true)
                 }
             }
-            if(!modelReady) TextButton(onClick=onSetup) { Text("Set up local AI", color=Accent) }
-            if(pendingAction != null) {
-                Text(pendingAction, color=Color.White)
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Button(onClick=onConfirm) { Text("Confirm") }
-                    TextButton(onClick=onReject) { Text("Cancel") }
+        } else {
+            Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().navigationBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                    IconButton(onClick=onNewChat) { Icon(Icons.Rounded.Add,"New chat",tint=Color.White) }
+                    Column(Modifier.weight(1f)) {
+                        Text("Vee",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.SemiBold)
+                        Text(if(modelReady) "On-device" else "Setup required",color=Muted,fontSize=11.sp)
+                    }
+                    IconButton(onClick=onSettings) { Icon(Icons.Rounded.Settings,"Settings",tint=Color.White) }
                 }
-            } else {
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Panel).padding(5.dp),
-                    verticalAlignment=Alignment.CenterVertically) {
-                    BasicTextField(value=draft, onValueChange={ draft=it.take(700) },
-                        modifier=Modifier.weight(1f).padding(horizontal=12.dp,vertical=10.dp),
-                        textStyle=TextStyle(color=Color.White,fontSize=15.sp),
-                        cursorBrush=SolidColor(Accent), singleLine=true,
-                        decorationBox={ inner -> Box { if(draft.isEmpty()) Text("Ask Vee anything",color=Muted,fontSize=15.sp); inner() } })
-                    IconButton(onClick=onTapDots) { Icon(Icons.Rounded.Mic,"Speak",tint=Accent) }
-                    IconButton(enabled=draft.isNotBlank(), onClick={ val text=draft; draft=""; onSuggestion(text) }) {
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(if(draft.isNotBlank()) Accent else Color(0xFF343A44)),contentAlignment=Alignment.Center) {
-                            Icon(Icons.Rounded.ArrowUpward,"Send",tint=Ink)
+                if(transcript.isEmpty() && heard.isBlank() && reply.isBlank()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
+                        Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.padding(24.dp)) {
+                            Text("What can I help with?",color=Color.White,fontSize=27.sp,fontWeight=FontWeight.Medium)
+                            Spacer(Modifier.height(12.dp))
+                            Text("Ask Vee anything.",color=Muted,fontSize=15.sp)
                         }
                     }
+                } else {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal=18.dp,vertical=12.dp)) {
+                        transcript.forEach { (q,a) -> MessagePair(q,a) }
+                        if(heard.isNotBlank() || reply.isNotBlank()) MessagePair(heard,reply)
+                        if(state==VeeState.THINKING && reply.isBlank()) Text("Thinking…",color=Muted,fontSize=14.sp)
+                    }
                 }
+                if(state==VeeState.LISTENING || state==VeeState.SPEAKING) Row(Modifier.fillMaxWidth().padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically) {
+                    VeeOrb(state,level,Modifier.size(54.dp).clickable { onTapDots() })
+                    Text(status,color=Muted,fontSize=13.sp)
+                }
+                if(!modelReady) TextButton(onClick=onSetup) { Text("Set up local AI") }
+                if(pendingAction!=null) Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text(pendingAction,color=Color.White,modifier=Modifier.weight(1f))
+                    TextButton(onClick=onReject){Text("Cancel")}
+                    Button(onClick=onConfirm){Text("Confirm")}
+                } else Box(Modifier.padding(horizontal=12.dp,vertical=8.dp)) {
+                    Composer(draft,{draft=it},onTapDots,{
+                        val text=draft.trim(); draft=""; if(text.isNotEmpty()) onSuggestion(text)
+                    },compact=false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessagePair(question: String, answer: String) {
+    if(question.isNotBlank()) Box(Modifier.fillMaxWidth().padding(vertical=10.dp),contentAlignment=Alignment.CenterEnd) {
+        Text(question,Modifier.widthIn(max=310.dp).clip(RoundedCornerShape(22.dp)).background(Panel).padding(horizontal=16.dp,vertical=12.dp),
+            color=Color.White,fontSize=16.sp,lineHeight=23.sp)
+    }
+    if(answer.isNotBlank()) Text(answer,Modifier.fillMaxWidth().padding(top=5.dp,bottom=18.dp),color=Color(0xFFF1F1F1),fontSize=16.sp,lineHeight=25.sp)
+}
+
+@Composable
+private fun Composer(draft:String,onDraft:(String)->Unit,onMic:()->Unit,onSend:()->Unit,compact:Boolean) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Panel).padding(horizontal=6.dp,vertical=3.dp),
+        verticalAlignment=Alignment.CenterVertically) {
+        BasicTextField(value=draft,onValueChange={onDraft(it.take(700))},
+            modifier=Modifier.weight(1f).padding(horizontal=12.dp,vertical=12.dp),
+            textStyle=TextStyle(color=Color.White,fontSize=16.sp),cursorBrush=SolidColor(Color.White),
+            singleLine=compact,maxLines=if(compact) 1 else 4,
+            decorationBox={inner->Box{if(draft.isEmpty()) Text(if(compact) "Ask Vee" else "Message Vee",color=Muted,fontSize=16.sp); inner()}})
+        IconButton(onClick=onMic) { Icon(Icons.Rounded.Mic,"Speak",tint=Color.White) }
+        if(draft.isNotBlank()) IconButton(onClick=onSend) {
+            Box(Modifier.size(34.dp).clip(CircleShape).background(Color.White),contentAlignment=Alignment.Center) {
+                Icon(Icons.Rounded.ArrowUpward,"Send",tint=Ink)
             }
         }
     }

@@ -105,23 +105,24 @@ object LocalBrain {
                 .build())
     }
 
-    suspend fun answer(ctx: Context, question: String, history: List<Pair<String, String>>): String =
+    suspend fun warm(ctx: Context) = withContext(Dispatchers.IO) {
+        if (installed(ctx) && accepted(ctx)) lock.withLock {
+            if (engine == null) engine = open(ctx, file(ctx))
+        }
+    }
+
+    suspend fun answer(ctx: Context, question: String, history: List<Pair<String, String>>, onPartial: (String) -> Unit = {}): String =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 check(accepted(ctx) && installed(ctx)) { "Complete Vee's AI setup first." }
                 val llm = engine ?: open(ctx, file(ctx)).also { engine = it }
                 val instructions = """
-                    You are Vee, an Android AI assistant. Answer in fluent conversational English
-                    unless the user asks for another language. Use natural, complete sentences.
-                    Answer the question directly, with specific useful information. Be witty
-                    and lightly sarcastic when appropriate. Never narrate gestures or pretend
-                    to act. No stage directions, asterisks, roleplay, or speaker labels.
-                    Do not end every answer with a follow-up question. Admit uncertainty.
-                    Keep answers age-appropriate and safe. You have no live web access.
-                    Never claim an action has happened. Only for an explicit supported phone
-                    request, reply with ACTION: followed by flashlight on, flashlight off,
-                    open settings, open wifi settings, open bluetooth settings, open APP NAME,
-                    or set a timer for N minutes. The app asks for confirmation.
+                    You are Vee, a witty, helpful Android AI. Answer directly in natural English (or the user's language).
+                    Usually give 1-3 concise sentences; explain more when asked. No acting cues or needless questions.
+                    Be accurate, age-appropriate and safe; admit uncertainty. No live internet.
+                    For explicit supported phone requests only, output ACTION: plus flashlight on/off,
+                    open APP NAME, open settings, open wifi settings, open bluetooth settings,
+                    or set a timer for N minutes. Never claim you performed an action.
                 """.trimIndent()
                 fun cleanTurn(text: String) = text.replace(Regex("<[^>]{1,80}>"), "").trim()
                 val prompt = buildString {
@@ -139,7 +140,13 @@ object LocalBrain {
                     append("<end_of_turn>\n<start_of_turn>model\n")
                 }
                 try {
-                    val raw = llm.generateResponse(prompt)
+                    val chunks = StringBuilder()
+                    val raw = llm.generateResponseAsync(prompt) { part, _ ->
+                        chunks.append(part)
+                        val preview = chunks.toString().substringBefore("<end_of_turn>").substringBefore("<start_of_turn>")
+                        if (!preview.trimStart().startsWith("ACTION:") && preview.trim().length > 8)
+                            onPartial(SpeechText.display(preview).take(1600))
+                    }.get()
                     val answer = raw.substringBefore("<end_of_turn>")
                         .substringBefore("<start_of_turn>")
                         .trim().removePrefix("Vee:").trim().take(1600)

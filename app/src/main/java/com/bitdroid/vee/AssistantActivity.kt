@@ -47,6 +47,7 @@ class AssistantActivity : ComponentActivity() {
     private val history = mutableStateListOf<Pair<String, String>>()
     private var fullScreen by mutableStateOf(false)
     private var requestingMic = false
+    private var voiceReply = false
     private var pendingAction by mutableStateOf<String?>(null)
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -62,17 +63,20 @@ class AssistantActivity : ComponentActivity() {
         ears = VoiceEngine.Ears(this)
         brain = CommandHandler(this)
         VoiceEngine.warm(this)
+        lifecycleScope.launch { runCatching { LocalBrain.warm(applicationContext) } }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary=Accent, onPrimary=Ink, surface=Panel, background=Ink)) {
             AssistantUI(
                 state = state, heard = heard, reply = reply, level = level,
                 onDismiss = { close() },
                 onTapDots = { if (pendingAction == null) { retried = false; requestVoice() } },
-                onSuggestion = { s -> handle(s) },
+                onSuggestion = { s -> handle(s, false) },
+                onNewChat = { generation++; request?.cancel(); VoiceEngine.shutUp(); ears.stop(); history.clear(); heard=""; reply=""; pendingAction=null; state=VeeState.IDLE },
+                onSettings = { startActivity(Intent(this@AssistantActivity, MainActivity::class.java).putExtra("settings_only", true)); close() },
                 fullScreen = fullScreen,
-                transcript = if (fullScreen) history.toList().dropLast(if (reply.isNotBlank() && history.lastOrNull()?.second == reply) 1 else 0) else emptyList(),
+                transcript = if (fullScreen) history.toList().dropLast(if (state != VeeState.THINKING && heard.isNotBlank() && history.lastOrNull() == (heard to reply)) 1 else 0) else emptyList(),
                 modelReady = LocalBrain.installed(this@AssistantActivity),
-                onSetup = { startActivity(Intent(this@AssistantActivity, MainActivity::class.java)); close() },
+                onSetup = { startActivity(Intent(this@AssistantActivity, MainActivity::class.java).putExtra("settings_only", true)); close() },
                 pendingAction = pendingAction,
                 onConfirm = { confirmAction() },
                 onReject = { pendingAction = null; state = VeeState.IDLE; reply = "Action canceled." },
@@ -103,7 +107,7 @@ class AssistantActivity : ComponentActivity() {
         ears.listen(
             onLevel = { level = it },
             onPartial = { heard = it },
-            onFinal = { handle(it) },
+            onFinal = { handle(it, true) },
             onError = { onHearError(it) },
         )
     }
@@ -111,9 +115,10 @@ class AssistantActivity : ComponentActivity() {
     private fun unlocked(): Boolean =
         !(getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
 
-    private fun handle(text: String) {
+    private fun handle(text: String, spoken: Boolean) {
         if (leaving || text.isBlank()) return
         if (!unlocked()) { close(); return }
+        voiceReply = spoken || !fullScreen
         val id = ++generation
         request?.cancel()
         VoiceEngine.shutUp()
@@ -129,12 +134,14 @@ class AssistantActivity : ComponentActivity() {
         if (direct != null) {
             history.add(text to direct.reply)
             if (history.size > 24) history.removeAt(0)
-            say(direct.reply) { if (direct.closeAfter && !fullScreen) finishSoon() else state = VeeState.IDLE }
+            deliver(direct)
             return
         }
         request = lifecycleScope.launch {
             val answer = try {
-                LocalBrain.answer(applicationContext, text, history.toList())
+                LocalBrain.answer(applicationContext, text, history.toList()) { partial ->
+                    runOnUiThread { if (!leaving && id == generation && state == VeeState.THINKING) reply = partial }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LinkageError) {
@@ -154,7 +161,8 @@ class AssistantActivity : ComponentActivity() {
                 val safeReply = if (answer.startsWith("ACTION:")) "I can't perform that action." else answer
                 history.add(text to safeReply)
                 if (history.size > 24) history.removeAt(0)
-                say(safeReply) { state = VeeState.IDLE }
+                if (voiceReply) say(safeReply) { state = VeeState.IDLE }
+                else { reply = safeReply; state = VeeState.IDLE }
             }
         }
     }
@@ -164,13 +172,25 @@ class AssistantActivity : ComponentActivity() {
         pendingAction = null
         if (!unlocked()) { close(); return }
         val result = if (brain.isAiAction(command)) runCatching { brain.command(command) }.getOrNull() else null
-        say(result?.reply ?: "I couldn't complete that action.") { state = VeeState.IDLE }
+        deliver(result ?: CommandHandler.Result("I couldn't complete that action.", false))
+    }
+
+    private fun deliver(result: CommandHandler.Result) {
+        val done: () -> Unit = {
+            if (result.launch != null) {
+                if (unlocked() && brain.execute(result.launch)) close()
+                else { reply = "I couldn't open that."; state = VeeState.IDLE }
+            } else if (result.closeAfter && !fullScreen) finishSoon(200)
+            else state = VeeState.IDLE
+        }
+        if (voiceReply) say(result.reply, done)
+        else { reply=result.reply; done() }
     }
 
     private fun onHearError(code: Int) {
         val miss = code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
         when {
-            miss && !retried -> { retried = true; say("I'm listening") { relisten() } }
+            miss && !retried -> { retried = true; begin() }
             miss -> { reply = "Didn't catch that. Try the mic again or type a question."; state = VeeState.IDLE }
             code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> { reply = "Microphone access is unavailable. You can type instead."; state = VeeState.IDLE }
             else -> { reply = "Speech recognition is unavailable. Try typing instead."; state = VeeState.IDLE }
@@ -184,7 +204,7 @@ class AssistantActivity : ComponentActivity() {
         VoiceEngine.speak(this, text) { if (!leaving && id == generation) then() }
     }
 
-    private fun relisten() { lifecycleScope.launch { delay(250); begin() } }
+    private fun relisten() { lifecycleScope.launch { delay(100); begin() } }
 
     private fun finishSoon(ms: Long = 900) {
         leaving = true

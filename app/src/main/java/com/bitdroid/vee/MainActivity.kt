@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         ready=LocalBrain.installed(this)
+        if (ready && !intent.getBooleanExtra("settings_only", false)) { chat(false); finish(); return }
         status=if(ready) "Local model ready" else "Model not installed"
         VoiceEngine.warm(this)
         setContent {
@@ -95,8 +96,8 @@ class MainActivity : ComponentActivity() {
                     Spacer(Modifier.height(22.dp))
                     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
                         VeeOrb(VeeState.IDLE,0f,Modifier.size(210.dp).clickable { chat(true) })
-                        Text("A little more human.",color=Color.White,fontSize=28.sp,fontWeight=FontWeight.Medium)
-                        Text("Your ideas. Your phone. Your AI.",color=Muted,fontSize=15.sp)
+                        Text("Vee settings",color=Color.White,fontSize=28.sp,fontWeight=FontWeight.Medium)
+                        Text("Local intelligence and Android integration",color=Muted,fontSize=15.sp)
                     }
                     Spacer(Modifier.height(28.dp))
                     Button(onClick={chat(false)},modifier=Modifier.fillMaxWidth().height(54.dp)) { Text("Start a conversation",fontSize=16.sp) }

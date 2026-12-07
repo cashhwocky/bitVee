@@ -17,7 +17,9 @@ import android.provider.Settings
  */
 class CommandHandler(private val ctx: Context) {
 
-    data class Result(val reply: String, val closeAfter: Boolean = true)
+    data class Result(val reply: String, val closeAfter: Boolean = true, val launch: Intent? = null)
+
+    fun execute(intent: Intent): Boolean = start(intent)
 
     /** "hey vee, set a timer..." -> "set a timer..." */
     fun clean(raw: String): String = raw.lowercase().trim()
@@ -58,8 +60,7 @@ class CommandHandler(private val ctx: Context) {
             val i = Intent(AlarmClock.ACTION_SET_TIMER)
                 .putExtra(AlarmClock.EXTRA_LENGTH, secs).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            return if (start(i)) Result("Timer set for $n $word${if (n == 1) "" else "s"}.")
-                   else Result("I couldn't set a timer.")
+            return Result("Setting a timer for $n $word${if (n == 1) "" else "s"}.", launch = i)
         }
 
         // alarm: "set an alarm for 7:30 am", "wake me up at 6"
@@ -74,8 +75,7 @@ class CommandHandler(private val ctx: Context) {
                 .putExtra(AlarmClock.EXTRA_HOUR, hr).putExtra(AlarmClock.EXTRA_MINUTES, min)
                 .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            return if (start(i)) Result("Alarm set for ${m.groupValues[4]}${if (m.groupValues[5].isNotEmpty()) ":" + m.groupValues[5] else ""} ${ap.replace(".", "")}".trim() + ".")
-                   else Result("I couldn't open alarms.")
+            return Result("Setting your alarm.", launch = i)
         }
 
         if (t.matches(Regex("(what('?s| is) (the |my )?)?(battery( level| percentage)?|how much battery( is)? left)"))) {
@@ -90,7 +90,7 @@ class CommandHandler(private val ctx: Context) {
         // weather -> bitPrecip if it's installed
         if (t.matches(Regex("(what'?s the |how'?s the )?(weather|forecast)( today| tomorrow| like)?"))) {
             val precip = ctx.packageManager.getLaunchIntentForPackage("com.bitdroid.precip")
-            if (precip != null && start(precip.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) return Result("Here's the weather.")
+            if (precip != null) return Result("Opening the weather.", launch = precip.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return search("weather")
         }
 
@@ -100,7 +100,7 @@ class CommandHandler(private val ctx: Context) {
             val num = who.filter { it.isDigit() || it == '+' }
             val i = Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (num.length >= 3) i.data = Uri.parse("tel:$num")
-            return if (start(i)) Result("Opening the dialer for $who.") else Result("I couldn't open the dialer.")
+            return Result("Opening the dialer.", launch = i)
         }
 
         // settings panels
@@ -112,7 +112,7 @@ class CommandHandler(private val ctx: Context) {
         Regex("^(open|launch|start)\\s+(.+?)( app)?$").find(t)?.let { m ->
             val name = m.groupValues[2].trim()
             val launch = appByName(name)
-            if (launch != null && start(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) return Result("Opening $name.")
+            if (launch != null) return Result("Opening $name.", launch = launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return Result("I couldn't find an app called $name.")
         }
 
@@ -125,9 +125,8 @@ class CommandHandler(private val ctx: Context) {
     /** Used when there's no LLM downloaded: hand the question to a web search. */
     fun search(q: String): Result {
         val i = Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", q).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (!start(i)) start(Intent(Intent.ACTION_VIEW,
+        return Result("Searching the web.", launch = Intent(Intent.ACTION_VIEW,
             Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        return Result("Here's what I found for $q.")
     }
 
     private fun appByName(name: String): Intent? {
@@ -152,7 +151,7 @@ class CommandHandler(private val ctx: Context) {
     }.getOrDefault(false)
 
     private fun panel(action: String, reply: String): Result =
-        if (start(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) Result(reply) else Result("I couldn't open that.")
+        Result(reply, launch = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private fun start(i: Intent): Boolean = runCatching { ctx.startActivity(i); true }.getOrDefault(false)
 }
