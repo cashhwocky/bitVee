@@ -8,7 +8,6 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -35,9 +34,6 @@ class MainActivity : ComponentActivity() {
     private var status by mutableStateOf("Model not installed")
     private var terms by mutableStateOf(false)
     private var defaultAssistant by mutableStateOf(false)
-    private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        updateRole()
-    }
 
     private fun updateRole() {
         defaultAssistant = getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
@@ -65,11 +61,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setDefault() {
-        val role=getSystemService(RoleManager::class.java)
-        if(role != null && role.isRoleAvailable(RoleManager.ROLE_ASSISTANT) && !role.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
-            roleRequest.launch(role.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT))
-        } else runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
-            .onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        val actions = listOf(
+            Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS,
+            Settings.ACTION_VOICE_INPUT_SETTINGS,
+            Settings.ACTION_SETTINGS
+        )
+        for (action in actions) {
+            if (runCatching { startActivity(Intent(action)) }.isSuccess) return
+        }
+        android.widget.Toast.makeText(this,
+            "Open Settings > Apps > Default apps > Digital assistant app.",
+            android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun chat(voice: Boolean) {
@@ -111,7 +113,7 @@ class MainActivity : ComponentActivity() {
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Panel).padding(18.dp)) {
                         Text("System assistant",fontSize=19.sp,color=Color.White,fontWeight=FontWeight.SemiBold)
-                        Text(if(defaultAssistant) "Vee is selected" else "Launch Vee with your power button or assistant gesture.",color=Muted,fontSize=14.sp,modifier=Modifier.padding(top=6.dp))
+                        Text(if(defaultAssistant) "Vee is selected" else "In Default apps, choose Digital assistant app, then Vee.",color=Muted,fontSize=14.sp,modifier=Modifier.padding(top=6.dp))
                         TextButton(onClick={setDefault()}) { Text(if(defaultAssistant) "Assistant settings" else "Make Vee my assistant") }
                     }
                 }

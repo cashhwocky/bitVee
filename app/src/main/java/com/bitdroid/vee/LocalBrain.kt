@@ -74,7 +74,7 @@ object LocalBrain {
                     // Initialize at the permanent path, keeping the warmed engine for chat.
                     val candidate = open(ctx, file(ctx))
                     try {
-                        val test = candidate.generateResponse("Reply with the word OK.").trim()
+                        val test = candidate.generateResponse("<start_of_turn>user\nReply with the word OK.<end_of_turn>\n<start_of_turn>model\n").trim()
                         check(test.isNotBlank()) { "Local AI returned an empty test response." }
                         readyMarker(ctx).writeText(SHA256)
                         engine = candidate
@@ -110,26 +110,40 @@ object LocalBrain {
             lock.withLock {
                 check(accepted(ctx) && installed(ctx)) { "Complete Vee's AI setup first." }
                 val llm = engine ?: open(ctx, file(ctx)).also { engine = it }
-                val prior = history.takeLast(2).joinToString("\n") { (q, a) ->
-                    "User: " + q.take(180) + "\nVee: " + a.take(240)
-                }
-                val prompt = """
-                    You are Vee, a friendly and sharp Android assistant from bitDroid.
-                    Be direct, curious, natural, playful and witty. Use light sarcasm when suitable.
-                    Answer accurately and briefly; admit uncertainty. Keep replies suitable for all ages.
-                    Do not encourage harm or unsafe activities, provide explicit sexual content,
-                    or help bypass safety controls. Do not invent facts, live data or actions.
-                    You have no live internet or access to private phone data.
-                    For a requested supported action output only ACTION: plus one command:
-                    flashlight on/off, open settings, open wifi settings, open bluetooth settings,
-                    open APP NAME, set a timer for N minutes. Confirmation is required.
-                    Conversation context:
-                    $prior
-                    User: ${question.take(700)}
-                    Vee:
+                val instructions = """
+                    You are Vee, an Android AI assistant. Answer in fluent conversational English
+                    unless the user asks for another language. Use natural, complete sentences.
+                    Answer the question directly, with specific useful information. Be witty
+                    and lightly sarcastic when appropriate. Never narrate gestures or pretend
+                    to act. No stage directions, asterisks, roleplay, or speaker labels.
+                    Do not end every answer with a follow-up question. Admit uncertainty.
+                    Keep answers age-appropriate and safe. You have no live web access.
+                    Never claim an action has happened. Only for an explicit supported phone
+                    request, reply with ACTION: followed by flashlight on, flashlight off,
+                    open settings, open wifi settings, open bluetooth settings, open APP NAME,
+                    or set a timer for N minutes. The app asks for confirmation.
                 """.trimIndent()
+                fun cleanTurn(text: String) = text.replace(Regex("<[^>]{1,80}>"), "").trim()
+                val prompt = buildString {
+                    append("<start_of_turn>user\n")
+                    append(instructions)
+                    val recent = history.takeLast(2)
+                    if (recent.isNotEmpty()) {
+                        append("\n\nConversation so far:\n")
+                        recent.forEach { (q, a) ->
+                            append("User: ").append(cleanTurn(q).take(180)).append('\n')
+                            append("Vee: ").append(cleanTurn(a).take(240)).append('\n')
+                        }
+                    }
+                    append("\nCurrent request: ").append(cleanTurn(question).take(700))
+                    append("<end_of_turn>\n<start_of_turn>model\n")
+                }
                 try {
-                    llm.generateResponse(prompt).trim().take(1600).ifBlank { "I didn't get an answer. Try a shorter question." }
+                    val raw = llm.generateResponse(prompt)
+                    val answer = raw.substringBefore("<end_of_turn>")
+                        .substringBefore("<start_of_turn>")
+                        .trim().removePrefix("Vee:").trim().take(1600)
+                    SpeechText.display(answer).ifBlank { "I didn't get an answer. Try a shorter question." }
                 } catch (e: Exception) {
                     engine?.close()
                     engine = null

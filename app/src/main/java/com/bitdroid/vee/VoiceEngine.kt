@@ -99,7 +99,8 @@ object VoiceEngine {
 
     /** Say [text]; [onDone] runs on the main thread once the audio has really finished. */
     fun speak(ctx: Context, text: String, onDone: () -> Unit = {}) {
-        if (text.isBlank()) { onDone(); return }
+        val spoken = SpeechText.spoken(text)
+        if (spoken.isBlank()) { onDone(); return }
         warm(ctx)
         stopFlag = false
         worker.execute {
@@ -109,17 +110,17 @@ object VoiceEngine {
             val n = neural
             if (n != null && !stopFlag) {
                 try {
-                    val audio = n.generate(text = text, sid = 0, speed = SPEED)
+                    val audio = n.generate(text = spoken, sid = 0, speed = SPEED)
                     play(audio.samples, audio.sampleRate)
                 } catch (t: Throwable) {
                     t.printStackTrace()
                     status = "Neural voice error (${t.javaClass.simpleName}), using Android's voice"
                     neural = null
                     main.post { startSystemTts(ctx.applicationContext) }
-                    speakSystem(text)
+                    speakSystem(spoken)
                 }
             } else if (systemReady && !stopFlag) {
-                speakSystem(text)
+                speakSystem(spoken)
             }
             main.post(onDone)
         }
