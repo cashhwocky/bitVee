@@ -21,7 +21,8 @@ object LocalBrain {
     private val lock = Mutex()
     private var engine: LlmInference? = null
     private fun file(ctx: Context) = File(ctx.filesDir, "vee-gemma-verified-v1.task")
-    fun installed(ctx: Context): Boolean = file(ctx).isFile
+    private fun readyMarker(ctx: Context) = File(ctx.filesDir, "vee-gemma-ready-v2")
+    fun installed(ctx: Context): Boolean = file(ctx).isFile && readyMarker(ctx).isFile
     fun accepted(ctx: Context): Boolean = ctx.getSharedPreferences("vee_model", Context.MODE_PRIVATE).getBoolean("terms_v1", false)
     fun accept(ctx: Context) { ctx.getSharedPreferences("vee_model", Context.MODE_PRIVATE).edit().putBoolean("terms_v1", true).apply() }
 
@@ -30,8 +31,13 @@ object LocalBrain {
         lock.withLock {
             check(accepted(ctx)) { "Review the model terms first." }
             if (installed(ctx)) return@withLock
+            File(ctx.filesDir, "vee-gemma.partial").delete()
+            readyMarker(ctx).delete()
+            file(ctx).delete()
             check(ctx.filesDir.usableSpace > 850_000_000L) { "At least 850 MB free storage is required." }
-            val temp = File(ctx.filesDir, "vee-gemma.partial")
+            // MediaPipe selects the bundle loader using the filename extension.
+            // The staging file MUST also end in .task.
+            val temp = File(ctx.filesDir, "vee-gemma-staging.task")
             val conn = URL(MODEL_URL).openConnection() as HttpURLConnection
             try {
                 conn.connectTimeout = 15000
@@ -63,8 +69,25 @@ object LocalBrain {
                 check(hash == SHA256) { "Model checksum did not match. Please retry." }
                 withContext(Dispatchers.Main) { progress("Verifying AI runtime…") }
                 // Never activate a corrupt or unsupported model.
-                open(ctx, temp).close()
                 check(temp.renameTo(file(ctx))) { "Could not save model." }
+                try {
+                    // Initialize at the permanent path, keeping the warmed engine for chat.
+                    val candidate = open(ctx, file(ctx))
+                    try {
+                        val test = candidate.generateResponse("Reply with the word OK.").trim()
+                        check(test.isNotBlank()) { "Local AI returned an empty test response." }
+                        readyMarker(ctx).writeText(SHA256)
+                        engine = candidate
+                    } catch (t: Throwable) {
+                        candidate.close()
+                        throw t
+                    }
+                } catch (t: Throwable) {
+                    readyMarker(ctx).delete()
+                    file(ctx).delete()
+                    android.util.Log.e("VeeLocalBrain", "Verified model failed CPU initialization or inference", t)
+                    throw t
+                }
             } finally {
                 conn.disconnect()
                 temp.delete()
@@ -72,13 +95,15 @@ object LocalBrain {
         }
     }
 
-    private fun open(ctx: Context, model: File): LlmInference =
-        LlmInference.createFromOptions(ctx.applicationContext,
+    private fun open(ctx: Context, model: File): LlmInference {
+        require(model.extension == "task") { "MediaPipe model bundle must end in .task" }
+        return LlmInference.createFromOptions(ctx.applicationContext,
             LlmInference.LlmInferenceOptions.builder()
                 .setModelPath(model.absolutePath)
                 .setMaxTokens(1024)
                 .setPreferredBackend(LlmInference.Backend.CPU)
                 .build())
+    }
 
     suspend fun answer(ctx: Context, question: String, history: List<Pair<String, String>>): String =
         withContext(Dispatchers.IO) {
