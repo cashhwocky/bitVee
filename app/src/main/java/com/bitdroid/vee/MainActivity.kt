@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ready=LocalBrain.installed(this)
         if (ready && !intent.getBooleanExtra("settings_only", false)) { chat(false); finish(); return }
-        status=if(ready) "Local model ready" else "Model not installed"
+        status=if(ready) "Local model ready" else if(LocalBrain.hasModel(this)) "Model saved; verification needed" else "Model not installed"
         VoiceEngine.warm(this)
         setContent {
             MaterialTheme(colorScheme=darkColorScheme(primary=Accent,onPrimary=Ink,surface=Panel,background=Ink)) {
@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
                         Text(status,color=Accent,fontSize=13.sp)
                         Text("Gemma 3 · 1B · runs on your device. No API key or subscription.",color=Muted,fontSize=14.sp,lineHeight=20.sp,modifier=Modifier.padding(top=8.dp))
                         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=15.dp))
-                        if(!ready && !busy) Button(onClick={install()},modifier=Modifier.padding(top=10.dp)) { Text("Install AI · 555 MB") }
+                        if(!ready && !busy) Button(onClick={install()},modifier=Modifier.padding(top=10.dp)) { Text(if(LocalBrain.hasModel(this@MainActivity)) "Retry AI" else "Install AI · 555 MB") }
                     }
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Panel).padding(18.dp)) {
