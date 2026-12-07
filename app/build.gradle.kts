@@ -56,6 +56,7 @@ android {
 }
 
 dependencies {
+    implementation("com.google.mediapipe:tasks-genai:0.10.27")
     // sherpa-onnx neural TTS (offline). CI downloads the self-contained AAR to libs/
     // (classes com.k2fsa.sherpa.onnx.* + native .so for all ABIs) before the build.
     implementation(files("libs/sherpa-onnx.aar"))

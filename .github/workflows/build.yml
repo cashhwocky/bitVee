@@ -1,8 +1,10 @@
 name: Build Vee
 
 on:
-  push:
+  pull_request:
     branches: [ main ]
+  push:
+    branches: [ main, vee-local-ai ]
   workflow_dispatch:
 
 permissions:
@@ -73,12 +75,24 @@ jobs:
           mv app/build/outputs/apk/release/app-release*.apk Vee.apk
           ls -lh Vee.apk
 
+      - name: Upload preview APK
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vee-preview
+          path: Vee.apk
+
       - name: Publish release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.2.${{ github.run_number }}
           name: Vee v1.2.${{ github.run_number }}
           files: Vee.apk
+          make_latest: true
+          draft: false
+          prerelease: false
           body: |
-            Vee — bitDroid's assistant. Hold power, say a command (timer, alarm, flashlight, open an app, call, settings), and she does it, with her own offline voice.
+            Vee Intelligence: local Gemma AI, streaming chat, compact orb assistant overlay, faster speech detection, and speech acknowledgements before app launches.
+            Existing installed model is retained on compatible in-place updates. New installs require the one-time model download.
             Signed: ${{ steps.sign.outputs.signed }}

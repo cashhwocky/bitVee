@@ -99,7 +99,8 @@ object VoiceEngine {
 
     /** Say [text]; [onDone] runs on the main thread once the audio has really finished. */
     fun speak(ctx: Context, text: String, onDone: () -> Unit = {}) {
-        if (text.isBlank()) { onDone(); return }
+        val spoken = SpeechText.spoken(text)
+        if (spoken.isBlank()) { onDone(); return }
         warm(ctx)
         stopFlag = false
         worker.execute {
@@ -109,17 +110,17 @@ object VoiceEngine {
             val n = neural
             if (n != null && !stopFlag) {
                 try {
-                    val audio = n.generate(text = text, sid = 0, speed = SPEED)
+                    val audio = n.generate(text = spoken, sid = 0, speed = SPEED)
                     play(audio.samples, audio.sampleRate)
                 } catch (t: Throwable) {
                     t.printStackTrace()
                     status = "Neural voice error (${t.javaClass.simpleName}), using Android's voice"
                     neural = null
                     main.post { startSystemTts(ctx.applicationContext) }
-                    speakSystem(text)
+                    speakSystem(spoken)
                 }
             } else if (systemReady && !stopFlag) {
-                speakSystem(text)
+                speakSystem(spoken)
             }
             main.post(onDone)
         }
@@ -204,6 +205,7 @@ object VoiceEngine {
 
     class Ears(private val ctx: Context) {
         private var recognizer: SpeechRecognizer? = null
+        private var serial = 0
 
         fun listen(
             onLevel: (Float) -> Unit,
@@ -213,20 +215,23 @@ object VoiceEngine {
         ) {
             stop()
             if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { onError(SpeechRecognizer.ERROR_CLIENT); return }
+            val id = serial
             val r = SpeechRecognizer.createSpeechRecognizer(ctx)
             recognizer = r
             r.setRecognitionListener(object : RecognitionListener {
                 override fun onResults(b: Bundle?) {
+                    if (id != serial) return
                     onLevel(0f)
                     onFinal(b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty())
                 }
                 override fun onPartialResults(b: Bundle?) {
+                    if (id != serial) return
                     val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     if (t.isNotBlank()) onPartial(t)
                 }
-                override fun onError(e: Int) { onLevel(0f); onError(e) }
+                override fun onError(e: Int) { if (id == serial) { onLevel(0f); onError(e) } }
                 // rms is roughly -2..10 dB; squash it to 0..1 for the animation
-                override fun onRmsChanged(v: Float) = onLevel(((v + 2f) / 12f).coerceIn(0f, 1f))
+                override fun onRmsChanged(v: Float) { if (id == serial) onLevel(((v + 2f) / 12f).coerceIn(0f, 1f)) }
                 override fun onReadyForSpeech(p: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
                 override fun onBufferReceived(b: ByteArray?) {}
@@ -237,14 +242,15 @@ object VoiceEngine {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
             })
         }
 
         fun stop() {
-            recognizer?.runCatching { stopListening(); destroy() }
+            serial++
+            recognizer?.runCatching { cancel(); destroy() }
             recognizer = null
         }
     }
