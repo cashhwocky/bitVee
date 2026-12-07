@@ -1,19 +1,10 @@
-# Vee — local AI preview
+# Vee Intelligence preview
 
-Vee retains the Android assistant role and neural voice, with a local Gemma language model via MediaPipe Tasks GenAI 0.10.27. The model is not bundled, so the ROM and APK stay smaller. No paid inference endpoint or API key is used.
+Native Android assistant with an animated Canvas orb, a full-screen chat view, power-button overlay and standard Gemma 3 1B INT4 on-device inference.
 
-## Set up
-1. Open Vee. Choose Get Gemma model and accept the official Gemma license on Hugging Face if required. Download the compatible Gemma 3 1B INT4 **.task** model, not GGUF or .litertlm.
-2. Choose Import local model. Vee copies the selected file to private app storage and attempts to initialize it. Keep sufficient free storage for both the download and the imported copy.
-3. Choose Set Vee as my assistant and select it in Android. Power-button gestures depend on device/ROM settings.
-4. Try a general question, a follow-up, or a phone command. Voice recognition depends on the device's installed speech recognizer; typed chat is available independently.
+Open Vee and choose Install AI, review the terms and approve the ~555 MB download. No API key, subscription, manual model file import or computer needed. The download is from a public redistribution repository (MiCkSoftware/Gemma3-1B-IT-LiteRT); Vee pins its published SHA-256 and checks the file before loading. Model weights are not committed or bundled in the APK. If a download fails, reopen Vee to retry after consent. Keep Vee open while downloading. Terms: https://ai.google.dev/gemma/terms and https://ai.google.dev/gemma/prohibited_use_policy. Model notice included in assets.
 
-## Scope
-Android 11+ arm64, subject to RAM and runtime compatibility. Local chat is not a live web search, and smaller models can be wrong. Context is bounded and kept in memory within the assistant activity. Model-proposed actions are allowlisted and require confirmation. Direct existing commands still use Android intents. No unrestricted root/shell access, background screen capture, or silent messaging. Existing voice engine and application ID retained. Model file is not included in backups.
+Select Vee as the digital assistant through Android settings. Power button invocation depends on your ROM. The assistant role does not grant unrestricted control of apps. Model actions are allowlisted and confirmed. General answers are generated offline, without live research. Voice recognition depends on your Android recognition service, and existing neural speech is retained. Chat context is temporary and session-local.
 
-## Test before merging
-- Build the release APK through CI; verify update signing matches the installed ROM APK.
-- Import official model; verify both typed and voice questions, multiple follow-ups, and no-model errors.
-- Try a timer, flashlight, app launch, rejected and accepted model action, lock screen, dismissal while generating, and offline typed chat.
-- Test on Pixel 10 and another arm64 phone; verify memory/thermal behavior and the existing neural TTS.
-- Do not merge or ship in the ROM until verified on hardware.
+## Validation checklist
+Build CI preview artifact, verify installed-ROM signing compatibility and physical arm64 device performance, test model loading, typed and voice requests, follow-ups, model action confirmation, overlay dismissal, microphone permission, and lockscreen restrictions. Test TTS and model inference together for JNI conflicts. This branch is not a published release.

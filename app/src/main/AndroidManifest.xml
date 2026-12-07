@@ -35,6 +35,7 @@
             android:launchMode="singleTask"
             android:taskAffinity="com.bitdroid.vee.assist"
             android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
             android:showWhenLocked="false"
             android:turnScreenOn="true"
             android:theme="@style/Theme.Vee.Transparent">
