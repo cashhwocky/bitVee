@@ -3,6 +3,8 @@ name: Build Vee
 on:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
@@ -74,6 +76,7 @@ jobs:
           ls -lh Vee.apk
 
       - name: Publish release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.2.${{ github.run_number }}

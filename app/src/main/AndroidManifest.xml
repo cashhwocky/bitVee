@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- query other apps so Vee can open them by name -->
@@ -10,7 +11,7 @@
     </queries>
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Vee"
         android:supportsRtl="true"
@@ -34,7 +35,7 @@
             android:launchMode="singleTask"
             android:taskAffinity="com.bitdroid.vee.assist"
             android:excludeFromRecents="true"
-            android:showWhenLocked="true"
+            android:showWhenLocked="false"
             android:turnScreenOn="true"
             android:theme="@style/Theme.Vee.Transparent">
             <intent-filter>

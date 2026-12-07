@@ -26,6 +26,13 @@ class CommandHandler(private val ctx: Context) {
         .replace(Regex("[?.!]+$"), "")
         .trim()
 
+    /** Model proposals are never arbitrary intents, shell commands, or messages. */
+    fun isAiAction(raw: String): Boolean {
+        val t = raw.trim()
+        return t.matches(Regex("(?i)(flashlight (on|off)|open (settings|wifi settings|bluetooth settings)|set a timer for [1-9][0-9]{0,2} minutes)")) ||
+            t.matches(Regex("(?i)open [a-z0-9][a-z0-9 ._'-]{0,59}"))
+    }
+
     fun command(raw: String): Result? {
         val t = clean(raw)
         if (t.isBlank()) return Result("I'm here! What's up?", closeAfter = false)
@@ -44,7 +51,7 @@ class CommandHandler(private val ctx: Context) {
 
         // timer: "set a timer for 10 minutes", "timer 5 minutes"
         Regex("^(set )?(a )?timer (for )?(\\d+)\\s*(second|sec|minute|min|hour)s?").find(t)?.let { m ->
-            val n = m.groupValues[4].toInt()
+            val n = m.groupValues[4].toIntOrNull()?.takeIf { it in 1..999 } ?: return Result("Choose a timer from 1 to 999 units.", false)
             val unit = m.groupValues[5]
             val secs = when { unit.startsWith("s") -> n; unit.startsWith("h") -> n * 3600; else -> n * 60 }
             val word = when { unit.startsWith("s") -> "second"; unit.startsWith("h") -> "hour"; else -> "minute" }
@@ -60,6 +67,7 @@ class CommandHandler(private val ctx: Context) {
             var hr = m.groupValues[4].toIntOrNull() ?: 7
             val min = m.groupValues[5].toIntOrNull() ?: 0
             val ap = m.groupValues[6]
+            if (hr !in 0..23 || min !in 0..59 || (ap.isNotBlank() && hr !in 1..12)) return Result("That alarm time isn't valid.", false)
             if (ap.startsWith("p") && hr < 12) hr += 12
             if (ap.startsWith("a") && hr == 12) hr = 0
             val i = Intent(AlarmClock.ACTION_SET_ALARM)
@@ -68,6 +76,15 @@ class CommandHandler(private val ctx: Context) {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             return if (start(i)) Result("Alarm set for ${m.groupValues[4]}${if (m.groupValues[5].isNotEmpty()) ":" + m.groupValues[5] else ""} ${ap.replace(".", "")}".trim() + ".")
                    else Result("I couldn't open alarms.")
+        }
+
+        if (t.matches(Regex("(what('?s| is) (the |my )?)?(battery( level| percentage)?|how much battery( is)? left)"))) {
+            val battery = ctx.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+            val pct = battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            return Result(if (pct in 0..100) "Your battery is at $pct percent." else "Battery level is unavailable.", false)
+        }
+        if (t.matches(Regex("(what('?s| is) (the )?time|what time is it|time)"))) {
+            return Result("It's " + android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date()) + ".", false)
         }
 
         // weather -> bitPrecip if it's installed

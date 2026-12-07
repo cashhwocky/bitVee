@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +65,11 @@ fun AssistantUI(
     onDismiss: () -> Unit,
     onTapDots: () -> Unit,
     onSuggestion: (String) -> Unit,
+    pendingAction: String? = null,
+    onConfirm: () -> Unit = {},
+    onReject: () -> Unit = {},
 ) {
+    var draft by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val noRipple = remember { MutableInteractionSource() }
@@ -81,7 +88,7 @@ fun AssistantUI(
         ) {
             val shape = RoundedCornerShape(30.dp)
             Column(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 14.dp)
+                Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 14.dp)
                     .clip(shape).background(Sheet)
                     .border(1.dp, Brush.linearGradient(listOf(Violet.copy(alpha = 0.7f), Pink.copy(alpha = 0.5f), Teal.copy(alpha = 0.5f))), shape)
                     .clickable(interactionSource = noRipple, indication = null) { }
@@ -97,7 +104,7 @@ fun AssistantUI(
                             VeeState.LISTENING -> "Listening…"
                             VeeState.THINKING -> "On it…"
                             VeeState.SPEAKING -> "Vee"
-                            VeeState.IDLE -> "Tap the dots to talk"
+                            VeeState.IDLE -> "Ask a follow-up or tap to talk"
                         },
                         color = Lilac, fontSize = 14.sp, fontWeight = FontWeight.W600,
                     )
@@ -112,8 +119,28 @@ fun AssistantUI(
                     Text(heard, color = Color.White.copy(alpha = 0.55f), fontSize = 15.sp, lineHeight = 20.sp)
                     Spacer(Modifier.height(4.dp))
                 }
-                Text(main, color = Color.White, fontSize = if (main.length > 90) 19.sp else 24.sp,
+                Text(main, modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()), color = Color.White, fontSize = if (main.length > 90) 19.sp else 24.sp,
                     fontWeight = FontWeight.W700, lineHeight = if (main.length > 90) 25.sp else 30.sp)
+                if (pendingAction != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(pendingAction, color = Color.White)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onConfirm) { Text("Confirm") }
+                        Button(onClick = onReject) { Text("Cancel") }
+                    }
+                } else {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(value = draft, onValueChange = { draft = it.take(1000) },
+                            label = { Text("Ask Vee") }, modifier = Modifier.weight(1f), singleLine = true)
+                        Spacer(Modifier.width(8.dp))
+                        Button(enabled = draft.isNotBlank(), onClick = {
+                            val text = draft
+                            draft = ""
+                            onSuggestion(text)
+                        }) { Text("Send") }
+                    }
+                }
                 if (state == VeeState.LISTENING && heard.isBlank()) {
                     Spacer(Modifier.height(16.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
